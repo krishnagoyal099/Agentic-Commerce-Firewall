@@ -1,17 +1,23 @@
+
 {
   "name": "agentic-commerce-firewall",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Bounded autonomy for autonomous commerce. AI proposes. Policy decides.",
-  "workspaces": ["apps/*", "packages/*"],
-  "engines": { "node": ">=20.11.0" },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "concurrently -n api,web -c blue,magenta \"npm run dev:api\" \"npm run dev:web\"",
     "dev:api": "tsx watch apps/api/src/index.ts",
     "dev:web": "npm run dev -w apps/web",
     "mcp": "tsx apps/api/src/protocol/mcp/main.ts",
-    "vercel:build": "npm run build -w apps/web && npx esbuild apps/api/src/vercel.ts --bundle --platform=node --format=esm --target=node20 --packages=external --outfile=api/dist.js",
+    "vercel:build": "npm run build -w apps/web && mkdir -p api/drizzle && cp -R apps/api/drizzle/. api/drizzle/ && npx esbuild apps/api/src/vercel.ts --bundle --platform=node --format=esm --target=node20 --packages=external --outfile=api/dist.js",
     "build": "npm run typecheck && npm run build -w apps/web",
     "typecheck": "tsc -p packages/shared/tsconfig.json && tsc -p packages/protocol/tsconfig.json && tsc -p apps/api/tsconfig.json && tsc -p apps/web/tsconfig.json && tsc -p tsconfig.tests.json",
     "start": "tsx apps/api/src/index.ts",
