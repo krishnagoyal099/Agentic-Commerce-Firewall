@@ -1,4 +1,6 @@
+
 // apps/api/src/db/migrate.ts
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,57 +26,110 @@ CREATE TABLE IF NOT EXISTS _migrations (
   applied_at TEXT NOT NULL
 )`;
 
+/**
+ * Resolve migrations relative to the deployed API bundle.
+ *
+ * Vercel build copies:
+ * apps/api/drizzle -> api/drizzle
+ *
+ * The bundled API is:
+ * api/dist.js
+ */
 function migrationsDir(): string {
-  // .../apps/api/src/db -> .../apps/api/drizzle
   const here = path.dirname(fileURLToPath(import.meta.url));
-  return path.resolve(here, '..', '..', 'drizzle');
+
+  return path.resolve(here, 'drizzle');
 }
 
 /**
- * Applies pending migrations in lexical order, each inside a transaction,
- * recording a SHA-256 of the file content. An already-applied migration whose
- * content hash changed is a hard error — history is never silently rewritten.
- * Safe to call repeatedly (idempotent).
+ * Applies pending migrations in lexical order.
+ *
+ * Each migration runs in a transaction and is recorded
+ * with a SHA-256 hash.
+ *
+ * Existing migration history is never silently rewritten.
+ * Safe to call repeatedly.
  */
-export function runMigrations(sqlite: SqliteDatabase): MigrationRecord[] {
+export function runMigrations(
+  sqlite: SqliteDatabase,
+): MigrationRecord[] {
   sqlite.exec(MIGRATIONS_TABLE_SQL);
+
   const dir = migrationsDir();
+
   if (!fs.existsSync(dir)) {
-    throw new Error(`Migrations directory not found: ${dir}`);
+    throw new Error(
+      `Migrations directory not found: ${dir}`,
+    );
   }
-  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
+
+  const files = fs
+    .readdirSync(dir)
+    .filter((file) => file.endsWith('.sql'))
+    .sort();
+
   if (files.length === 0) {
-    throw new Error(`No .sql migration files found in ${dir}`);
+    throw new Error(
+      `No .sql migration files found in ${dir}`,
+    );
   }
 
   const select = sqlite.prepare<unknown[], MigrationRow>(
     'SELECT name, hash, applied_at FROM _migrations WHERE name = ?',
   );
+
   const insert = sqlite.prepare(
     'INSERT INTO _migrations (name, hash, applied_at) VALUES (?, ?, ?)',
   );
 
   const applied: MigrationRecord[] = [];
+
   for (const name of files) {
-    const sql = fs.readFileSync(path.join(dir, name), 'utf8');
+    const migrationPath = path.join(dir, name);
+
+    const sql = fs.readFileSync(migrationPath, 'utf8');
     const hash = sha256Hex(sql);
-    const existing = select.get(name) as MigrationRow | undefined;
+
+    const existing = select.get(name) as
+      | MigrationRow
+      | undefined;
+
     if (existing) {
       if (existing.hash !== hash) {
         throw new Error(
           `Migration ${name} was modified after being applied; refusing to run tampered migrations.`,
         );
       }
-      applied.push({ name, hash, appliedAt: existing.applied_at });
+
+      applied.push({
+        name,
+        hash,
+        appliedAt: existing.applied_at,
+      });
+
       continue;
     }
+
     const transaction = sqlite.transaction(() => {
       sqlite.exec(sql);
-      insert.run(name, hash, new Date().toISOString());
+
+      insert.run(
+        name,
+        hash,
+        new Date().toISOString(),
+      );
     });
+
     transaction();
+
     const record = select.get(name) as MigrationRow;
-    applied.push({ name: record.name, hash: record.hash, appliedAt: record.applied_at });
+
+    applied.push({
+      name: record.name,
+      hash: record.hash,
+      appliedAt: record.applied_at,
+    });
   }
+
   return applied;
 }
